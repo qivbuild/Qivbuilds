@@ -1,0 +1,3 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Header test</title><style>body{font:15px system-ui;padding:12px}pre{background:#eee;padding:8px;white-space:pre-wrap;word-break:break-all}</style></head><body><h3>Header test</h3><div id="o">checking...</div><script>
+Promise.all(["/about","/","/blog","/contact"].map(function(u){return fetch(u+"?t="+Date.now(),{cache:"no-store"}).then(function(r){var h=[];r.headers.forEach(function(v,k){h.push(k+": "+v)});return"<b>"+u+" ("+r.status+")</b><pre>"+h.join("\n")+"</pre>"}).catch(function(e){return u+" error"})})).then(function(a){document.getElementById("o").innerHTML=a.join("")});
+</script></body></html>
