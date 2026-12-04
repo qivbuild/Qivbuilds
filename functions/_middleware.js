@@ -76,6 +76,7 @@ export async function onRequest({request,env,next}){
     r=new Response(t,{status:200,headers:hd})}
   else r=new Response(res.body,res);
   if(u.pathname.startsWith('/admin')||u.pathname.startsWith('/api')){r.headers.set('X-Robots-Tag','noindex, nofollow, noarchive');return r}
+  if(/(^|\.)qivbuild\.site$/.test(u.hostname)){r.headers.delete('X-Robots-Tag')}r.headers.set('x-qiv-mw','3');
   if(!(r.headers.get('content-type')||'').includes('text/html'))return r;
   const v=(await getSettings(env)).verify||{};
   const M={google:'google-site-verification',bing:'msvalidate.01',facebook:'facebook-domain-verification',pinterest:'p:domain_verify',linkedin:'linkedin-verification',instagram:'instagram-verification'};
