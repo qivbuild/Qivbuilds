@@ -58,7 +58,9 @@ function ssrAbout(html,S){
     if(!st||!(st.title||st.text)||!(i>=0&&i<20))return;
     const re=new RegExp('(<div class="abs" id="ab-'+i+'">[\\s\\S]*?<div class="abt">[\\s\\S]*?<h2>)([\\s\\S]*?)(</h2><p>)([\\s\\S]*?)(</p>)');
     tail=tail.replace(re,(m,a,h,b,p,c)=>a+(st.title?bEsc(st.title):h)+b+(st.text?bEsc(st.text):p)+c)});
-  return head+tail}
+  let pre='';const i0=A.steps&&A.steps[0]&&A.steps[0].img,m0=typeof i0==='string'&&/^(?:https?:\/\/(?:www\.)?qivbuild\.site)?(\/media\/img\/m-[a-z0-9]+)(?:-(?:480|800|2000))?\.webp$/.exec(i0);
+  if(m0){const b=m0[1];pre='<link rel="preload" as="image" fetchpriority="high" href="'+b+'-800.webp" imagesrcset="'+b+'-480.webp 480w,'+b+'-800.webp 800w,'+b+'.webp 1280w" imagesizes="(min-width:900px) 300px,calc(100vw - 32px)">'}
+  return (pre&&head.indexOf('</head>')>-1?head.replace('</head>',()=>pre+'</head>'):head)+tail}
 export async function onRequest({request,env,next}){
   const u=new URL(request.url),res=await next();
   // Jo file/API maujood nahi, uske liye HTML (SPA fallback) ki jagah asli 404 do
