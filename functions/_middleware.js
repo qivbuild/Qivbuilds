@@ -8,17 +8,19 @@ async function getPublicSettings(env){
   try{(await env.DB.prepare('SELECT k,v FROM settings').all()).results.forEach(x=>{if(x.k!=='verify')try{o[x.k]=JSON.parse(x.v)}catch(e){o[x.k]=x.v}})}catch(e){return null}
   PC={t:Date.now(),s:o};return o}
 const nrm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-async function boHero(env,key){
+async function boHero(env,keys){
+  const out={};
   try{
-    const p=nrm(key),sp=p.replace(' building','').replace(' planning','');
-    const hit=f=>{const t=f.map(nrm).join(' | ');return t.indexOf(p)>=0||t.indexOf(sp)>=0};
     const cats=(await env.DB.prepare('SELECT path,name,img FROM categories').all()).results;
     const ps=(await env.DB.prepare("SELECT title,body,cats,images FROM posts WHERE status='live' ORDER BY created DESC").all()).results;
+    const items=[];
     for(const x of ps){const im=nz(JSON.parse(x.images||'[]')[0]||'');if(!im)continue;const first=(JSON.parse(x.cats||'[]'))[0]||'',c=cats.find(k=>k.path===first);
-      if(hit([first.split('/')[0],x.title,String(x.body||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,200),c&&c.name]))return im}
-    for(const c of cats){if(c.img&&hit([c.path.split('/')[0],c.name,c.name]))return nz(c.img)}
+      items.push({im,f:[first.split('/')[0],x.title,String(x.body||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,200),c&&c.name]})}
+    for(const c of cats){if(c.img)items.push({im:nz(c.img),f:[c.path.split('/')[0],c.name,c.name]})}
+    for(const key of keys){const p=nrm(key),sp=p.replace(' building','').replace(' planning','');
+      const it=items.find(i=>{const t=i.f.map(nrm).join(' | ');return t.indexOf(p)>=0||t.indexOf(sp)>=0});if(it&&it.im)out[key]=it.im}
   }catch(e){}
-  return ''}
+  return out}
 async function getSettings(env){
   if(VC.s&&Date.now()-VC.t<60000)return VC.s;
   const o={};
@@ -93,8 +95,13 @@ export async function onRequest({request,env,next}){
     let t=ssr(await res.text(),await getSettings(env));
     const ps=await getPublicSettings(env);
     if(ps&&t.indexOf('</head>')>-1)t=t.replace('</head>',()=>'<script>window.__setP=Promise.resolve('+JSON.stringify(ps).replace(/</g,'\\u003c')+')</script></head>');
-    if(pg==='/byowner'){const km=/data-project="([^"]+)"/.exec(t),hu=km?await boHero(env,km[1]):'';
-      if(hu&&/^(\/media\/img\/[\w.-]+|https:\/\/[^\s"'<>]+)$/.test(hu)&&t.indexOf('</head>')>-1)t=t.replace('</head>',()=>'<link rel="preload" as="image" href="'+hu+'" fetchpriority="high"></head>')}
+    if(pg==='/byowner'){
+      const keys=[...t.matchAll(/<div class="ph byowner-slider res-hero bo-empty" data-project="([^"]+)"/g)].map(m=>m[1]);
+      const HM=keys.length?await boHero(env,keys.map(k=>k.replace(/&amp;/g,'&'))):{};
+      const okU=u=>/^(\/media\/img\/[\w.-]+|https:\/\/[^\s"'<>]+)$/.test(u||'');
+      t=t.replace(/<div class="ph byowner-slider res-hero bo-empty" data-project="([^"]+)">/g,(m,k)=>{const u=HM[k.replace(/&amp;/g,'&')];return okU(u)?'<div class="ph byowner-slider res-hero" data-project="'+k+'" style="background-image:url(\''+u+'\');background-size:cover;background-position:center">':m});
+      const f=keys.map(k=>HM[k.replace(/&amp;/g,'&')]).find(okU);
+      if(f&&t.indexOf('</head>')>-1)t=t.replace('</head>',()=>'<link rel="preload" as="image" href="'+f+'" fetchpriority="high"></head>')}
     const hd=new Headers(res.headers);
     ['content-length','etag','last-modified','content-encoding'].forEach(k=>hd.delete(k));
     hd.set('cache-control','public, max-age=60, stale-while-revalidate=300');
