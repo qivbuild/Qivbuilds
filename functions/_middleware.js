@@ -1,6 +1,24 @@
 // Har HTML page ke <head> me verification meta tags (admin se) khud lagata hai; admin/api ko noindex karta hai
 let VC={t:0,s:null},HC={t:0,v:''};
 // Admin ki settings (verify codes + By Owner page) 60 sec cache ke saath
+let PC={t:0,s:null};
+async function getPublicSettings(env){
+  if(PC.s&&Date.now()-PC.t<60000)return PC.s;
+  const o={};
+  try{(await env.DB.prepare('SELECT k,v FROM settings').all()).results.forEach(x=>{if(x.k!=='verify')try{o[x.k]=JSON.parse(x.v)}catch(e){o[x.k]=x.v}})}catch(e){return null}
+  PC={t:Date.now(),s:o};return o}
+const nrm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+async function boHero(env,key){
+  try{
+    const p=nrm(key),sp=p.replace(' building','').replace(' planning','');
+    const hit=f=>{const t=f.map(nrm).join(' | ');return t.indexOf(p)>=0||t.indexOf(sp)>=0};
+    const cats=(await env.DB.prepare('SELECT path,name,img FROM categories').all()).results;
+    const ps=(await env.DB.prepare("SELECT title,body,cats,images FROM posts WHERE status='live' ORDER BY created DESC").all()).results;
+    for(const x of ps){const im=nz(JSON.parse(x.images||'[]')[0]||'');if(!im)continue;const first=(JSON.parse(x.cats||'[]'))[0]||'',c=cats.find(k=>k.path===first);
+      if(hit([first.split('/')[0],x.title,String(x.body||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,200),c&&c.name]))return im}
+    for(const c of cats){if(c.img&&hit([c.path.split('/')[0],c.name,c.name]))return nz(c.img)}
+  }catch(e){}
+  return ''}
 async function getSettings(env){
   if(VC.s&&Date.now()-VC.t<60000)return VC.s;
   const o={};
@@ -72,7 +90,12 @@ export async function onRequest({request,env,next}){
   let r;
   const pg=u.pathname.replace(/\.html$/,'').replace(/\/$/,''),ssr=pg==='/byowner'?ssrByowner:pg==='/about'?ssrAbout:null;
   if(ssr&&res.status===200&&(res.headers.get('content-type')||'').includes('text/html')){
-    const t=ssr(await res.text(),await getSettings(env)),hd=new Headers(res.headers);
+    let t=ssr(await res.text(),await getSettings(env));
+    const ps=await getPublicSettings(env);
+    if(ps&&t.indexOf('</head>')>-1)t=t.replace('</head>',()=>'<script>window.__setP=Promise.resolve('+JSON.stringify(ps).replace(/</g,'\\u003c')+')</script></head>');
+    if(pg==='/byowner'){const km=/data-project="([^"]+)"/.exec(t),hu=km?await boHero(env,km[1]):'';
+      if(hu&&/^(\/media\/img\/[\w.-]+|https:\/\/[^\s"'<>]+)$/.test(hu)&&t.indexOf('</head>')>-1)t=t.replace('</head>',()=>'<link rel="preload" as="image" href="'+hu+'" fetchpriority="high"></head>')}
+    const hd=new Headers(res.headers);
     ['content-length','etag','last-modified','content-encoding'].forEach(k=>hd.delete(k));
     hd.set('cache-control','public, max-age=60, stale-while-revalidate=300');
     r=new Response(t,{status:200,headers:hd})}
