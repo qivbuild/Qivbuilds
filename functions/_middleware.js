@@ -110,10 +110,14 @@ export async function onRequest({request,env,next}){
     let t=await res.text();
     try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),1500);
       const a=await (await fetch(new URL('/api/'+pg.slice(1),u),{signal:ac.signal})).json();clearTimeout(tm);
-      const im=Array.isArray(a)&&a[0]&&a[0].img;
-      if(typeof im==='string'&&/^(\/media\/img\/[\w.-]+|https:\/\/[^\s"'<>]+)$/.test(im)&&t.indexOf('</head>')>-1){
-        const m=pg==='/blog'&&/^(?:https?:\/\/(?:www\.)?qivbuild\.site)?(\/media\/img\/m-[a-z0-9]+)(?:-(?:480|800|2000))?\.webp$/.exec(im);
-        const lk=m?'<link rel="preload" as="image" fetchpriority="high" href="'+m[1]+'-480.webp" imagesrcset="'+m[1]+'-480.webp 480w,'+m[1]+'-800.webp 800w" imagesizes="(min-width:1280px) 30vw,(min-width:900px) 46vw,calc(100vw - 32px)">':'<link rel="preload" as="image" href="'+im+'" fetchpriority="high">';
+      const RX=/^(?:https?:\/\/(?:www\.)?qivbuild\.site)?(\/media\/img\/m-[a-z0-9]+)(?:-(?:480|800|2000))?\.webp$/;
+      let lk='';
+      for(let i=0;i<(pg==='/blog'?3:1);i++){
+        const im=Array.isArray(a)&&a[i]&&a[i].img;
+        if(typeof im!=='string'||!/^(\/media\/img\/[\w.-]+|https:\/\/[^\s"'<>]+)$/.test(im))continue;
+        const m=pg==='/blog'&&RX.exec(im),md=i?' media="(min-width:900px)"':'';
+        lk+=m?'<link rel="preload" as="image" fetchpriority="high"'+md+' href="'+m[1]+'-480.webp" imagesrcset="'+m[1]+'-480.webp 480w,'+m[1]+'-800.webp 800w" imagesizes="(min-width:1280px) 30vw,(min-width:900px) 46vw,calc(100vw - 32px)">':'<link rel="preload" as="image" href="'+im+'" fetchpriority="high"'+md+'>'}
+      if(lk&&t.indexOf('</head>')>-1){
         t=t.replace('</head>',()=>lk+'</head>')}}catch(e){}
     const hd=new Headers(res.headers);
     ['content-length','etag','last-modified','content-encoding'].forEach(k=>hd.delete(k));
