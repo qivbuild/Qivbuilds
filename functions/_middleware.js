@@ -140,5 +140,6 @@ export async function onRequest({request,env,next}){
   const pn2=u.pathname.replace(/\.html$/,'').replace(/\/$/,'')||'/',
     sch=(/^[A-Za-z0-9_-]{10,200}$/.test(place)&&['/','/index','/about','/contact'].includes(pn2))?`<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"ProfessionalService","@id":"https://qivbuild.site/#business","name":"Qivbuild","url":"https://qivbuild.site/","hasMap":"https://www.google.com/maps/place/?q=place_id:"+place,"identifier":{"@type":"PropertyValue","propertyID":"Google Place ID","value":place}}).replace(/</g,'\\u003c')}</script>`:'';
   const home=u.pathname==='/'||u.pathname==='/index'||u.pathname==='/index.html',add=tags+sch+ga+(home?await heroLink(env):'');
-  return add?new HTMLRewriter().on('head',{element(e){e.append(add,{html:true})}}).transform(r):r;
+  const hw=new HTMLRewriter().on('link[rel="icon"][sizes="16x16"],link[rel="icon"][sizes="32x32"]',{element(e){e.remove()}});
+  return (add?hw.on('head',{element(e){e.append(add,{html:true})}}):hw).transform(r);
 }
