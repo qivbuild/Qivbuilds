@@ -1,7 +1,9 @@
 const nz=u=>typeof u==='string'?u.replace(/^https?:\/\/(?:www\.)?qivbuild\.site(?=\/media\/)/i,''):u;
 const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-export async function onRequest({params,env,request}){
+export async function onRequest({params,env,request,waitUntil}){
   const slug=[].concat(params.slug)[0],u=new URL(request.url),src=u.searchParams.get('src')==='blog';
+  const cache=caches.default,ck=new Request(u.origin+u.pathname+(src?'?src=blog':''),{method:'GET'});
+  try{const hit=await cache.match(ck);if(hit)return hit}catch(e){}
   const x=await env.DB.prepare("SELECT * FROM posts WHERE slug=? AND status='live'").bind(slug).first();
   if(!x)return new Response('Post not found',{status:404});
   let kwTxt='';
@@ -30,5 +32,7 @@ export async function onRequest({params,env,request}){
   const post=`${chips?`<div class="qeye">${chips}</div>`:''}<h1>${esc(x.title)}</h1>${meta}<div class="qgrid"><div class="qgm">${gal}</div><div class="qgt"><div>${fixH(String(x.body).replace(/[ \t]*\r?\n[ \t]*(<\/?(?:h[1-6]|p|div|ul|ol|li|blockquote|figure|table)\b)/gi,'$1').replace(/(<\/(?:h[1-6]|p|div|ul|ol|li|blockquote|figure|table)>|<(?:h[1-6])\b[^>]*>)[ \t]*\r?\n[ \t]*/gi,'$1').replace(/([^\s>])[ \t]*•[ \t]+/g,'$1<br>• ').replace(/(\/media\/img\/m-[a-z0-9]+)-(?:1280|1600)\.webp/g,'$1.webp').replace(/(\/media\/img\/m-[a-z0-9]+)-2000\.webp \d+w/g,'$1.webp 1280w').replace(/sizes="\(max-width: 600px\) 480px, \(max-width: 1000px\) 800px, 1280px"/g,'sizes="(min-width:832px) 800px, calc(100vw - 32px)"').replace(/ alt=""/g,' alt="'+esc(x.title)+'"'))}</div>${btns.length?`<div class="row">${btns.map((b,i)=>`<a class="pill ${i?'':'f'}" href="${esc(b.url)}">${esc(b.label)}</a>`).join('')}</div>`:''}${btns.length?'':cta}<div class="qshare">Share this post</div><div class="row">${share}</div></div></div><script>(function(){var q=document.getElementById('qs');if(q&&q.children.length>1){var n=0;setInterval(function(){n=(n+1)%q.children.length;q.scrollTo({left:q.children[n].offsetLeft-q.children[0].offsetLeft,behavior:'smooth'})},3500)}})()</script>`;
   const sh=await env.ASSETS.fetch(new URL('/post-shell.html',request.url));
   const html=(await sh.text()).replace('<!--HEAD-->',()=>head).replace('<!--POST-->',()=>post).replace('class="qpost"',()=>'class="qpost'+(ims.length?' hasg':'')+'"');
-  return new Response(html,{headers:{'content-type':'text/html;charset=utf-8','cache-control':'public,max-age=60'}});
+  const out=new Response(html,{headers:{'content-type':'text/html;charset=utf-8','cache-control':'public,max-age=60,s-maxage=300'}});
+  try{waitUntil(cache.put(ck,out.clone()))}catch(e){}
+  return out;
 }
