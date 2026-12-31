@@ -1,3 +1,4 @@
+import {tenantHandle} from '../lib/tenant.js';
 // Har HTML page ke <head> me verification meta tags (admin se) khud lagata hai; admin/api ko noindex karta hai
 let VC={t:0,s:null},HC={t:0,v:''};
 // Admin ki settings (verify codes + By Owner page) 60 sec cache ke saath
@@ -24,7 +25,7 @@ async function boHero(env,keys){
 async function getSettings(env){
   if(VC.s&&Date.now()-VC.t<60000)return VC.s;
   const o={};
-  try{(await env.DB.prepare("SELECT k,v FROM settings WHERE k IN ('verify','byowner','about')").all()).results.forEach(x=>{try{o[x.k]=JSON.parse(x.v)}catch(e){}})}catch(e){}
+  try{(await env.DB.prepare("SELECT k,v FROM settings WHERE k IN ('verify','byowner','about','biz')").all()).results.forEach(x=>{try{o[x.k]=JSON.parse(x.v)}catch(e){}})}catch(e){}
   VC={t:Date.now(),s:o};return o}
 // ---- By Owner page: admin ki pictures/text server par HTML mein daal deta hai ----
 // Pehle yeh JavaScript se API ke baad lagti thi: layout hilta tha (CLS) aur LCP image HTML mein nazar nahi aati thi.
@@ -82,7 +83,11 @@ function ssrAbout(html,S){
   if(m0){const b=m0[1];pre='<link rel="preload" as="image" fetchpriority="high" href="'+b+'-800.webp" imagesrcset="'+b+'-480.webp 480w,'+b+'-800.webp 800w,'+b+'.webp 1280w" imagesizes="(min-width:900px) 300px,calc(100vw - 32px)">'}
   return (pre&&head.indexOf('</head>')>-1?head.replace('</head>',()=>pre+'</head>'):head)+tail}
 export async function onRequest({request,env,next}){
-  const u=new URL(request.url),res=await next();
+  const u=new URL(request.url);
+  // Site Builder: client ke apne domain ki requests alag renderer se (Qivbuild ka apna kaam bilkul nahi chhedta)
+  if(!/^(www\.)?qivbuild\.site$|\.pages\.dev$|^localhost$/.test(u.hostname)){try{const t=await tenantHandle({request,env,next});if(t)return t}catch(e){}}
+  if(u.pathname.startsWith('/s/'))return next();
+  const res=await next();
   // Jo file/API maujood nahi, uske liye HTML (SPA fallback) ki jagah asli 404 do
   if((res.headers.get('content-type')||'').includes('text/html')){
     const pn=u.pathname;
@@ -139,7 +144,24 @@ export async function onRequest({request,env,next}){
   // Google Maps Place ID -> schema (hasMap + googlePlaceId), home/about/contact par; @id wahi jo page ke business schema ka hai
   const pn2=u.pathname.replace(/\.html$/,'').replace(/\/$/,'')||'/',
     sch=(/^[A-Za-z0-9_-]{10,200}$/.test(place)&&['/','/index','/about','/contact'].includes(pn2))?`<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"ProfessionalService","@id":"https://qivbuild.site/#business","name":"Qivbuild","url":"https://qivbuild.site/","hasMap":"https://www.google.com/maps/place/?q=place_id:"+place,"identifier":{"@type":"PropertyValue","propertyID":"Google Place ID","value":place}}).replace(/</g,'\\u003c')}</script>`:'';
-  const home=u.pathname==='/'||u.pathname==='/index'||u.pathname==='/index.html',add=tags+sch+ga+(home?await heroLink(env):'');
+  // Listings & GMB: admin ke 'biz' data se LocalBusiness schema, sameAs, footer social links, Maps links
+  const biz=(await getSettings(env)).biz||null,hu=x=>/^https:\/\/[^\s"'<>]+$/.test(x||'')?x:'';
+  let bsch='';
+  if(biz&&['/','/index','/about','/contact'].includes(pn2)){
+    const L=biz.l||{},same=['facebook','instagram','linkedin','pinterest','threads','x','youtube','gbp'].map(k=>hu(L[k])).filter(Boolean),
+      o={"@context":"https://schema.org","@type":"ProfessionalService","@id":"https://qivbuild.site/#business"};
+    if(biz.name)o.name=String(biz.name).slice(0,120);if(biz.desc)o.description=String(biz.desc).slice(0,750);if(biz.phone)o.telephone=biz.phone;if(biz.email)o.email=biz.email;
+    if(biz.cat)o.additionalType=undefined,o.knowsAbout=[biz.cat].concat(String(biz.cat2||'').split(',').map(x=>x.trim()).filter(Boolean));
+    if(biz.addr)o.address={"@type":"PostalAddress","streetAddress":biz.addr,"addressLocality":biz.city||'Lahore',"addressRegion":"Punjab","postalCode":biz.zip||'',"addressCountry":"PK"};
+    if(+biz.lat&&+biz.lng)o.geo={"@type":"GeoCoordinates","latitude":+biz.lat,"longitude":+biz.lng};
+    if(same.length)o.sameAs=same;if(hu(L.maps))o.hasMap=L.maps;if(Array.isArray(biz.hrs)){const D=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],ok=/^\d\d:\d\d$/;o.openingHoursSpecification=biz.hrs.map((h,i)=>h&&!h.x&&ok.test(h.o)&&ok.test(h.c)?{"@type":"OpeningHoursSpecification","dayOfWeek":D[i],"opens":h.o,"closes":h.c}:null).filter(Boolean)}
+    const lg=biz.logo&&/^(\/media\/|https:\/\/)/.test(biz.logo)?(biz.logo[0]==='/'?'https://qivbuild.site'+biz.logo:biz.logo):'';if(lg){o.logo=lg;o.image=lg}
+    bsch=`<script type="application/ld+json">${JSON.stringify(o).replace(/</g,'\\u003c')}</script>`}
+  const home=u.pathname==='/'||u.pathname==='/index'||u.pathname==='/index.html',add=tags+sch+bsch+ga+(home?await heroLink(env):'');
   const hw=new HTMLRewriter().on('link[rel="icon"][sizes="16x16"],link[rel="icon"][sizes="32x32"]',{element(e){e.remove()}});
+  if(biz&&biz.l){const SC={'a.soc-fb':'facebook','a.soc-ig':'instagram','a.soc-th':'threads','a.soc-li':'linkedin','a.soc-x':'x','a.soc-pin':'pinterest'};
+    for(const s in SC){const x=hu(biz.l[SC[s]]);if(x)hw.on(s,{element(e){e.setAttribute('href',x)}})}
+    const mp=hu(biz.l.maps)||hu(biz.l.gbp);if(mp)hw.on('a[href*="google.com/maps/search"]',{element(e){e.setAttribute('href',mp)}})}
+  if(!/^\/tools/.test(u.pathname))hw.on('#tabs',{element(e){e.append('<a href="https://qivbuild.site/tools">Tools</a>',{html:true})}});
   return (add?hw.on('head',{element(e){e.append(add,{html:true})}}):hw).transform(r);
 }
