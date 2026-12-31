@@ -63,7 +63,7 @@ export async function onRequest({ request: req, env }) {
     const type = b.type in TYPES ? b.type : 'other';
     const gen = b.auto === false ? { site: templateSite({ ...b, type }), posts: [], ai: false } : await buildSite(env, { ...b, type }, true);
     const d = sanitize(gen.site, gen.site); d.hero = gen.site.hero; d.type = type; d.category = gen.site.category;
-    d.name = name; if (b.email) d.email = T(b.email, 100);
+    d.name = name; if (b.email) d.email = T(b.email, 100); if (b.logo) d.logo = okUrl(b.logo);
     const r = await db.prepare('INSERT INTO sites(slug,domain,name,data,created,updated) VALUES(?,?,?,?,?,?)').bind(slug, dom || null, name, JSON.stringify(d), Date.now(), Date.now()).run();
     const id = r.meta.last_row_id; await insPosts(id, gen.posts); dropCache();
     return J({ ok: 1, id, slug, ai: gen.ai, aiMissing: b.auto !== false && !env.AI });
